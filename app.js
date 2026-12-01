@@ -1,5 +1,6 @@
 import { openBook, han, writeError, encodeBackup, mergeBackup, markReview, reviewColor,
-  reviewGroupName, reservedThemes, planWordImport, defaultAppearance } from "./book.js";
+  reviewGroupName, reservedThemes, planWordImport, defaultAppearance, foldKana,
+  dictionaryWordKey, indexDictionary, searchDictionary } from "./book.js";
 import { starterPacks } from "./starter-packs.js";
 const sampleDictionary = [
   "犬|いぬ|개", "猫|ねこ|고양이", "鳥|とり|새", "兎|うさぎ|토끼", "馬|うま|말", "牛|うし|소",
@@ -22,6 +23,8 @@ const sampleDictionary = [
   "生物|せいぶつ|생물", "生物|なまもの|날것, 쉽게 상하는 음식",
   "人気|にんき|인기", "人気|ひとけ|사람이 있는 기척"
 ].map(entry => entry.split("|"));
+const starterDictionary = Object.values(starterPacks).flat();
+const dictionaryResultLimit = 30;
 
 let store;
 try {
@@ -34,17 +37,26 @@ let cards = saved?.cards ?? [];
 let themes = saved?.themes ?? [];
 let appearance = saved?.appearance ?? defaultAppearance;
 let localDictionary = [];
+let dictionaryIndex = indexDictionary([...sampleDictionary, ...starterDictionary]);
+let dictionaryLoad = "loading";
 fetch("./dictionary.json").then(response => {
   if (!response.ok) throw new Error("dictionary unavailable");
   return response.json();
 }).then(rows => {
+  dictionaryIndex = indexDictionary([...sampleDictionary, ...starterDictionary, ...rows]);
   localDictionary = rows;
+  dictionaryLoad = "ready";
+}).catch(() => {
+  dictionaryLoad = "unavailable";
+}).then(() => {
+  if (!libraryPanel.hidden) showDictionaryResults();
   if (!editorPanel.hidden && wordInput.value && !readingInput.value && !meaningInput.value) showSuggestions();
-}).catch(() => {});
+});
 let studyIds = null;
 const selectedIds = new Set();
 const reviewSelectedIds = new Set();
 const selectedThemes = new Set();
+const dictionaryAdditions = new WeakSet();
 let editing = null;
 let editorReturn = "memorize";
 const reviewGroup = Symbol("review");
@@ -64,11 +76,14 @@ function swipeAxis(dx, dy) {
 const preview = document.querySelector("#preview");
 const memorizePanel = document.querySelector("#memorize-panel");
 const libraryPanel = document.querySelector("#library-panel");
+const libraryHeading = document.querySelector("#library-heading");
+const libraryReturn = libraryPanel.querySelector("[data-return]");
 const settingsPanel = document.querySelector("#settings-panel");
 const editorPanel = document.querySelector("#editor-panel");
 const wordGroups = document.querySelector("#word-groups");
 const emptyLibrary = document.querySelector("#empty-library");
 const bulkDelete = document.querySelector("#bulk-delete");
+const bulkMove = document.querySelector("#bulk-move");
 const libraryFooter = bulkDelete.closest(".library-footer");
 const openSettings = document.querySelector("#open-settings");
 const reviewSelected = document.querySelector("#review-selected");
@@ -76,6 +91,14 @@ const libraryStatus = document.querySelector("#library-status");
 const groupOrderStatus = document.querySelector("#group-order-status");
 const readings = document.querySelector("#readings");
 const editor = document.querySelector("#editor");
+const editorHeading = document.querySelector("#editor-heading");
+const libraryEntries = document.querySelector("#library-entries");
+const dictionaryQuery = document.querySelector("#dictionary-query");
+const clearDictionaryQuery = document.querySelector("#clear-dictionary-query");
+const dictionaryPanel = document.querySelector("#dictionary-panel");
+const dictionaryResults = document.querySelector("#dictionary-results");
+const dictionaryStatus = document.querySelector("#dictionary-status");
+const dictionaryError = document.querySelector("#dictionary-error");
 const wordInput = document.querySelector("#entry-word");
 const readingInput = document.querySelector("#entry-reading");
 const meaningInput = document.querySelector("#entry-meaning");
@@ -87,6 +110,7 @@ const suggestionNote = document.querySelector("#suggestion-note");
 const formError = document.querySelector("#form-error");
 const deleteEntry = document.querySelector("#delete-entry");
 const deleteDialog = document.querySelector("#delete-dialog");
+const confirmDelete = document.querySelector("#confirm-delete");
 const study = document.querySelector("#study");
 const card = document.querySelector("#card");
 const cardSurface = card.querySelector(".card-surface");
@@ -500,7 +524,7 @@ function startReview(ids = null) {
 }
 restart.addEventListener("click", () => startReview(studyIds));
 reviewSelected.addEventListener("click", () => {
-  const ids = new Set([...deletableCards().map(entry => entry.id), ...reviewSelectedIds]);
+  const ids = selectedLibraryIds();
   startReview(ids.size ? ids : null);
 });
 preview.addEventListener("keydown", event => {
@@ -664,6 +688,16 @@ function deletableCards() {
   return cards.filter(entry => selectedIds.has(entry.id) || selectedThemes.has(entry.theme));
 }
 
+function selectedLibraryIds() {
+  return new Set([...deletableCards().map(entry => entry.id), ...reviewSelectedIds]);
+}
+
+function updateSelectionActions(deletableCount = deletableCards().length) {
+  const searching = !dictionaryPanel.hidden;
+  bulkDelete.disabled = searching || (deletableCount === 0 && selectedThemes.size === 0);
+  bulkMove.disabled = searching || (deletableCount === 0 && reviewSelectedIds.size === 0);
+}
+
 function renderLibrary() {
   libraryDirty = false;
   for (const theme of selectedThemes) {
@@ -683,7 +717,7 @@ function renderLibrary() {
     const hasSelection = selectedWords || selectedThemes.size > 0;
     reviewSelected.textContent = hasSelection ? "선택 암기" : "전체 암기";
     reviewSelected.disabled = hasSelection ? !selectedWords : cards.length === 0;
-    bulkDelete.disabled = deletable.length === 0 && selectedThemes.size === 0;
+    updateSelectionActions(deletable.length);
   }
   function selectEntries(entries, checked, ids) {
     for (const entry of entries) {
@@ -892,7 +926,8 @@ bulkDelete.addEventListener("click", () => {
   const removedThemes = new Set(selectedThemes);
   if (!ids.size && !removedThemes.size) return;
   const summary = `단어 ${ids.size}개와 그룹 ${removedThemes.size}개`;
-  confirmDeletion(bulkDelete, summary + "를 삭제할까요?", removedThemes.size > 0, error => {
+  const note = removedThemes.size ? "그룹과 단어가 함께 삭제됩니다. 앱에서 복구할 수 없습니다." : "";
+  confirmDeletion(bulkDelete, summary + "를 삭제할까요?", note, error => {
     if (!deleteCards(ids, themes.filter(name => !removedThemes.has(name)), error)) return false;
     for (const name of removedThemes) {
       selectedThemes.delete(name);
@@ -913,6 +948,9 @@ function showScreen(screen, focus) {
   libraryPanel.hidden = screen !== "library";
   settingsPanel.hidden = screen !== "settings";
   editorPanel.hidden = screen !== "editor";
+  if (screen === "library" && dictionaryQuery.value.trim()) {
+    showDictionaryResults();
+  }
   if (screen === "settings") {
     settingsStatus.textContent = "";
   }
@@ -931,12 +969,11 @@ function showSuggestions() {
   suggestions.replaceChildren();
   suggestionNote.textContent = "";
   if (!query) return;
-  const normalizeKana = text => text.replace(/[ァ-ヶ]/g, kana => String.fromCharCode(kana.charCodeAt(0) - 96));
-  const readingQuery = normalizeKana(query);
+  const readingQuery = foldKana(query);
   const seen = new Set();
   const matches = [...sampleDictionary, ...localDictionary].filter(([word, reading, meaning]) => {
-    if (word !== query && normalizeKana(reading) !== readingQuery) return false;
-    const signature = JSON.stringify([word, normalizeKana(reading), meaning]);
+    if (word !== query && foldKana(reading) !== readingQuery) return false;
+    const signature = JSON.stringify([word, foldKana(reading), meaning]);
     if (seen.has(signature)) return false;
     seen.add(signature);
     return true;
@@ -963,27 +1000,199 @@ function showSuggestions() {
   }
 }
 
+function setThemeOptions(select, theme) {
+  select.replaceChildren(
+    new Option("미분류", ""),
+    ...themes.map((name, index) => new Option(name, String(index))),
+    new Option("새 그룹 만들기", "+new")
+  );
+  const themeIndex = themes.indexOf(theme);
+  select.value = themeIndex < 0 ? "" : String(themeIndex);
+}
+
+function readTheme(select, newName, error) {
+  if (select.value !== "+new") {
+    return select.value === "" ? "" : themes[Number(select.value)];
+  }
+  const theme = newName.value.trim().normalize("NFKC");
+  if (!theme) {
+    error.textContent = "새 그룹 이름을 입력해 주세요.";
+    return;
+  }
+  if (reservedThemes.includes(theme) && !themes.includes(theme)) {
+    error.textContent = "사용할 수 있는 새 그룹 이름을 입력해 주세요.";
+    return;
+  }
+  return theme;
+}
+
+const moveDialog = document.querySelector("#move-dialog");
+const moveForm = document.querySelector("#move-form");
+const moveDestination = document.querySelector("#move-theme");
+const moveNewGroup = document.querySelector("#move-custom-theme");
+const moveNewGroupField = document.querySelector("#move-custom-theme-field");
+const moveError = document.querySelector("#move-error");
+const confirmMove = document.querySelector("#confirm-move");
+let pendingMove = new Set();
+
+bulkMove.addEventListener("click", () => {
+  pendingMove = selectedLibraryIds();
+  if (!pendingMove.size || !dictionaryPanel.hidden) return;
+  moveForm.reset();
+  setThemeOptions(moveDestination, "");
+  const prompt = new Option("그룹 선택", "choose");
+  prompt.disabled = true;
+  moveDestination.prepend(prompt);
+  moveDestination.value = prompt.value;
+  moveNewGroupField.hidden = true;
+  moveNewGroup.required = false;
+  confirmMove.disabled = true;
+  moveError.textContent = "";
+  moveDialog.showModal();
+});
+moveDestination.addEventListener("change", () => {
+  const creating = moveDestination.value === "+new";
+  moveNewGroupField.hidden = !creating;
+  moveNewGroup.required = creating;
+  confirmMove.disabled = moveDestination.value === "choose";
+  moveError.textContent = "";
+  if (creating) moveNewGroup.focus();
+});
+moveForm.addEventListener("submit", event => {
+  if (event.submitter?.formMethod === "dialog") return;
+  event.preventDefault();
+  if (!moveDialog.open || !pendingMove.size || moveDestination.value === "choose") return;
+  moveError.textContent = "";
+  const theme = readTheme(moveDestination, moveNewGroup, moveError);
+  if (theme === undefined) return;
+  const nextCards = cards.map(card =>
+    pendingMove.has(card.id) && card.theme !== theme ? { ...card, theme } : card);
+  if (nextCards.every((card, index) => card === cards[index])) {
+    moveError.textContent = "선택한 단어가 이미 이 그룹에 있습니다.";
+    return;
+  }
+  const nextThemes = theme && !themes.includes(theme) ? [...themes, theme] : themes;
+  if (!saveBook({ ...currentBook(), cards: nextCards, themes: nextThemes }, moveError)) return;
+  selectedIds.clear();
+  reviewSelectedIds.clear();
+  selectedThemes.clear();
+  refreshQueue();
+  renderLibrary();
+  render();
+  moveDialog.close();
+});
+moveDialog.addEventListener("close", () => {
+  if (moveDialog.open) return;
+  pendingMove.clear();
+  (bulkMove.disabled ? reviewSelected : bulkMove).focus();
+});
+
+function updateDictionaryButton(button, label, card) {
+  const undoable = card && dictionaryAdditions.has(card);
+  button.toggleAttribute("data-added", Boolean(card));
+  button.querySelector("use").setAttribute("href", card ? "#ui-icon-check" : "#ui-icon-plus");
+  button.disabled = Boolean(card) && !undoable;
+  button.setAttribute("aria-label", label + (undoable ? " 추가 취소" : card ? " 추가됨" : " 추가"));
+}
+
+function toggleDictionaryWord(row, key, button, label) {
+  dictionaryError.textContent = "";
+  const existing = cards.find(card => dictionaryWordKey(card) === key);
+  if (existing) {
+    if (dictionaryAdditions.has(existing)) {
+      if (!deleteCards(new Set([existing.id]), themes, dictionaryError)) return;
+      dictionaryAdditions.delete(existing);
+      renderLibrary();
+      render();
+      updateDictionaryButton(button, label, cards.find(card => dictionaryWordKey(card) === key));
+      return;
+    }
+    updateDictionaryButton(button, label, existing);
+    return;
+  }
+  const { entries: [entry], next } = planWordImport(currentBook(), [{ values: [...row, ""] }]);
+  if (entry.status === "skipped") {
+    dictionaryError.textContent = entry.issue;
+    return;
+  }
+  if (entry.status !== "new" || !addWords(next, dictionaryError)) return;
+  const added = next.cards.at(-1);
+  dictionaryAdditions.add(added);
+  updateDictionaryButton(button, label, added);
+}
+
+function showDictionaryResults() {
+  const query = dictionaryQuery.value.trim();
+  dictionaryPanel.hidden = !query;
+  libraryEntries.hidden = Boolean(query);
+  libraryHeading.textContent = query ? "검색" : "단어 목록";
+  libraryReturn.setAttribute("aria-label", query ? "단어 목록으로" : "암기 화면으로");
+  clearDictionaryQuery.hidden = !dictionaryQuery.value;
+  updateSelectionActions();
+  dictionaryResults.replaceChildren();
+  dictionaryStatus.textContent = "";
+  if (!query) return;
+  const matches = searchDictionary(dictionaryIndex, query, dictionaryResultLimit + 1);
+  if (dictionaryLoad === "loading") dictionaryStatus.textContent = "사전을 불러오는 중입니다.";
+  else if (dictionaryLoad === "unavailable") dictionaryStatus.textContent = "사전을 불러올 수 없어 일부 단어만 검색됩니다.";
+  else if (!matches.length) dictionaryStatus.textContent = "검색 결과가 없습니다.";
+  else if (matches.length > dictionaryResultLimit) {
+    dictionaryStatus.textContent = "상위 30개 결과입니다. 검색어를 더 입력하면 범위를 좁힐 수 있습니다.";
+  } else {
+    dictionaryStatus.textContent = `${matches.length}개 결과`;
+  }
+  const savedWords = new Map();
+  for (const record of cards) {
+    const key = dictionaryWordKey(record);
+    if (!savedWords.has(key)) savedWords.set(key, record);
+  }
+  for (const match of matches.slice(0, dictionaryResultLimit)) {
+    const [word, reading, meaning] = match;
+    const key = dictionaryWordKey({ word, reading, meaning });
+    const row = document.createElement("li");
+    row.className = "dictionary-result";
+    const description = document.createElement("div");
+    const title = document.createElement("p");
+    title.className = "dictionary-result-word";
+    title.lang = "ja";
+    title.textContent = word;
+    const details = document.createElement("p");
+    details.className = "suggestion-note";
+    const pronunciation = document.createElement("span");
+    pronunciation.lang = "ja";
+    pronunciation.textContent = reading;
+    details.append(pronunciation, " · " + meaning);
+    description.append(title, details);
+    const label = `${word} ${reading} ${meaning}`;
+    const button = listAction("", "", () => toggleDictionaryWord(match, key, button, label));
+    button.className = "dictionary-add";
+    const icon = document.createElementNS("http://www.w3.org/2000/svg", "svg");
+    icon.setAttribute("class", "ui-icon");
+    icon.setAttribute("viewBox", "0 0 24 24");
+    icon.setAttribute("aria-hidden", "true");
+    icon.append(document.createElementNS(icon.namespaceURI, "use"));
+    button.append(icon);
+    updateDictionaryButton(button, label, savedWords.get(key));
+    row.append(description, button);
+    dictionaryResults.append(row);
+  }
+}
+
 function openEditor(entry = null, from = "memorize", protectDelete = false) {
   editing = entry;
   editorReturn = from;
   editor.reset();
   formError.textContent = "";
+  editorHeading.textContent = entry ? "단어 수정" : "단어 추가";
   suggestions.replaceChildren();
   suggestionNote.textContent = "";
-  document.querySelector("#editor-heading").textContent = entry ? "단어 수정" : "단어 추가";
   deleteEntry.hidden = !entry || protectDelete;
   wordInput.value = entry?.word ?? "";
   readingInput.value = entry?.reading ?? "";
   meaningInput.value = entry?.meaning ?? "";
-  themeInput.replaceChildren(
-    new Option("미분류", ""),
-    ...themes.map((name, index) => new Option(name, String(index))),
-    new Option("새 그룹 만들기", "+new")
-  );
   const scope = studyIds ? cards.filter(inStudy) : [];
   const theme = scope[0]?.theme;
-  const themeIndex = themes.indexOf(entry?.theme ?? (scope.every(card => card.theme === theme) ? theme : null));
-  themeInput.value = themeIndex < 0 ? "" : String(themeIndex);
+  setThemeOptions(themeInput, entry?.theme ?? (scope.every(card => card.theme === theme) ? theme : null));
   customThemeField.hidden = true;
   customTheme.required = false;
   showScreen("editor");
@@ -992,13 +1201,42 @@ function openEditor(entry = null, from = "memorize", protectDelete = false) {
 for (const button of document.querySelectorAll("[data-library]")) {
   button.addEventListener("click", () => showScreen("library"));
 }
-libraryPanel.querySelector("[data-return]").addEventListener("click", () => showScreen("memorize"));
+libraryReturn.addEventListener("click", () => {
+  if (dictionaryPanel.hidden) {
+    showScreen("memorize");
+  } else {
+    clearDictionarySearch();
+    libraryReturn.focus();
+  }
+});
 openSettings.addEventListener("click", () => showScreen("settings"));
 settingsPanel.querySelector("[data-return]").addEventListener("click", () => showScreen("library", openSettings));
 for (const button of document.querySelectorAll("[data-add]")) {
   button.addEventListener("click", () => openEditor(null, libraryPanel.hidden ? "memorize" : "library"));
 }
 document.querySelector("#editor-return").addEventListener("click", () => showScreen(editorReturn));
+function updateDictionaryQuery() {
+  dictionaryError.textContent = "";
+  showDictionaryResults();
+}
+function clearDictionarySearch() {
+  dictionaryQuery.value = "";
+  updateDictionaryQuery();
+}
+clearDictionaryQuery.addEventListener("click", () => {
+  clearDictionarySearch();
+  dictionaryQuery.focus();
+});
+dictionaryQuery.addEventListener("keydown", event => {
+  if (event.key === "Escape" && !event.isComposing && dictionaryQuery.value) {
+    event.preventDefault();
+    clearDictionarySearch();
+  }
+});
+dictionaryQuery.addEventListener("input", event => {
+  if (!event.isComposing) updateDictionaryQuery();
+});
+dictionaryQuery.addEventListener("compositionend", updateDictionaryQuery);
 wordInput.addEventListener("input", event => { if (!event.isComposing) showSuggestions(); });
 wordInput.addEventListener("compositionend", showSuggestions);
 themeInput.addEventListener("change", () => {
@@ -1031,20 +1269,9 @@ editor.addEventListener("submit", event => {
     return;
   }
   formError.textContent = "";
-  let nextThemes = themes;
-  let theme = themeInput.value === "" ? "" : themes[Number(themeInput.value)];
-  if (themeInput.value === "+new") {
-    theme = customTheme.value.trim().normalize("NFKC");
-    if (!theme) {
-      formError.textContent = "새 그룹 이름을 입력해 주세요.";
-      return;
-    }
-    if (reservedThemes.includes(theme) && !themes.includes(theme)) {
-      formError.textContent = "사용할 수 있는 새 그룹 이름을 입력해 주세요.";
-      return;
-    }
-    if (!themes.includes(theme)) nextThemes = [...themes, theme];
-  }
+  const theme = readTheme(themeInput, customTheme, formError);
+  if (theme === undefined) return;
+  const nextThemes = theme && !themes.includes(theme) ? [...themes, theme] : themes;
   const ids = new Set(cards.map(entry => entry.id));
   let id = editing?.id ?? 1;
   if (!editing) while (ids.has(id)) id++;
@@ -1061,12 +1288,14 @@ const deleteError = document.querySelector("#delete-error");
 let pendingDeletion;
 let deleteTrigger;
 let afterDeletion;
-function confirmDeletion(trigger, title, group, remove, onSuccess) {
+function confirmDeletion(trigger, title, message, remove, onSuccess, action = "삭제") {
   const note = document.querySelector("#delete-note");
   document.querySelector("#delete-title").textContent = title;
-  note.hidden = !group;
-  if (group) deleteDialog.setAttribute("aria-describedby", note.id);
+  note.textContent = message;
+  note.hidden = !message;
+  if (message) deleteDialog.setAttribute("aria-describedby", note.id);
   else deleteDialog.removeAttribute("aria-describedby");
+  confirmDelete.textContent = action;
   deleteError.textContent = "";
   pendingDeletion = remove;
   deleteTrigger = trigger;
@@ -1100,10 +1329,10 @@ function deleteCards(ids, nextThemes, error) {
 
 deleteEntry.addEventListener("click", () => {
   if (!editing || deleteEntry.hidden) return;
-  confirmDeletion(deleteEntry, `‘${editing.word}’ 단어를 삭제할까요?`, false,
+  confirmDeletion(deleteEntry, `‘${editing.word}’ 단어를 삭제할까요?`, "",
     error => deleteCards(new Set([editing.id]), themes, error), updateBook);
 });
-document.querySelector("#confirm-delete").addEventListener("click", () => {
+confirmDelete.addEventListener("click", () => {
   if (!pendingDeletion?.(deleteError)) return;
   const onSuccess = afterDeletion;
   if (onSuccess) deleteTrigger = null;
@@ -1114,6 +1343,8 @@ document.querySelector("#confirm-delete").addEventListener("click", () => {
 const settingsStatus = document.querySelector("#settings-status");
 const studyColor = document.querySelector("#study-color");
 const nightMode = document.querySelector("#night-mode");
+const resetButton = document.querySelector("#reset-wordbook");
+let wordbookResetCount = 0;
 
 function renderAppearance() {
   studyColor.value = appearance.studyColor;
@@ -1149,6 +1380,48 @@ studyColor.addEventListener("input", paintSwatch);
 studyColor.addEventListener("change", () => changeAppearance({ ...appearance, studyColor: studyColor.value.toUpperCase() }));
 nightMode.addEventListener("change", () => changeAppearance({ ...appearance, night: nightMode.checked }));
 renderAppearance();
+
+resetButton.addEventListener("click", () => {
+  settingsStatus.textContent = "";
+  confirmDeletion(resetButton, "단어장을 초기화할까요?",
+    "현재 저장된 단어, 그룹, 암기 기록과 설정이 모두 삭제됩니다. 필요한 단어와 암기 기록은 먼저 백업을 내보냅니다.",
+    resetWordbook, () => {
+      settingsStatus.textContent = "단어장을 초기화했습니다.";
+      resetButton.focus();
+    }, "초기화");
+});
+
+function resetWordbook(error) {
+  try {
+    store.reset();
+  } catch {
+    error.textContent = writeError;
+    return false;
+  }
+  wordbookResetCount++;
+  cards = [];
+  themes = [];
+  studyIds = null;
+  queue = [];
+  showingBack = false;
+  editing = null;
+  selectedIds.clear();
+  reviewSelectedIds.clear();
+  selectedThemes.clear();
+  expandedThemes.clear();
+  appearance = defaultAppearance;
+  readings.checked = true;
+  preview.classList.remove("hide-readings");
+  editor.reset();
+  clearDictionarySearch();
+  studyStatus.textContent = "";
+  libraryStatus.textContent = "";
+  groupOrderStatus.textContent = "";
+  renderAppearance();
+  renderLibrary();
+  render();
+  return true;
+}
 
 function currentBook() {
   return { cards, themes, readings: readings.checked };
@@ -1360,13 +1633,17 @@ backupInput.addEventListener("change", async () => {
   const [file] = backupInput.files;
   backupInput.value = "";
   if (!file) return;
+  const resetCount = wordbookResetCount;
   let next;
   try {
     if (file.size > 10 * 1024 * 1024) throw new Error("backup too large");
     const text = await file.text();
+    if (resetCount !== wordbookResetCount) return;
     next = mergeBackup(currentBook(), text);
   } catch {
-    settingsStatus.textContent = "백업 파일을 가져올 수 없습니다. 기존 단어장은 유지됩니다.";
+    if (resetCount === wordbookResetCount) {
+      settingsStatus.textContent = "백업 파일을 가져올 수 없습니다. 기존 단어장은 유지됩니다.";
+    }
     return;
   }
   const added = next.cards.slice(cards.length);

@@ -1,5 +1,5 @@
 const CACHE_PREFIX = "ja-ko-wordbook-";
-const CACHE = CACHE_PREFIX + "567d786c42609926";
+const CACHE = CACHE_PREFIX + "757fcc11c62f74f9";
 const SHELL = ["./index.html","./app.js","./book.js","./dictionary.json","./manifest.webmanifest","./starter-packs.js","./xlsx-worker.js","./xlsx-0.20.3.mini.js","./SheetJS-LICENSE.txt","./wordbook-import-example.png","./pallak-icon-180.png","./pallak-icon-192.png","./pallak-icon-512.png","./DICTIONARY.md","./NotoSansJP-500.woff2","./NotoSansJP-OFL.txt"];
 const urls = new Set(SHELL.map(file => new URL(file, self.registration.scope).href));
 const index = new URL("./index.html", self.registration.scope).href;

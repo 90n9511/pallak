@@ -26,6 +26,45 @@ function cardFields(item) {
 
 const cardKey = ({ word, reading, meaning, theme }) => JSON.stringify([word, reading, meaning, theme]);
 
+export function foldKana(text) {
+  return text.replace(/[ァ-ヶ]/g, kana => String.fromCharCode(kana.charCodeAt(0) - 96));
+}
+
+function lookupText(text) {
+  return foldKana(text.normalize("NFKC").trim().toLowerCase()).replace(/\s+/g, " ");
+}
+
+export function dictionaryWordKey({ word, reading, meaning }) {
+  return JSON.stringify([word.normalize("NFKC").trim(), lookupText(reading || word), lookupText(meaning)]);
+}
+
+export function indexDictionary(rows) {
+  const seen = new Set();
+  const index = [];
+  for (const row of rows) {
+    const [word, reading, meaning] = row.map(lookupText);
+    const key = dictionaryWordKey({ word: row[0], reading: row[1], meaning: row[2] });
+    if (seen.has(key)) continue;
+    seen.add(key);
+    index.push({ row, word, reading, meaning, glosses: meaning.split(/\s*[,;、·/]\s*/) });
+  }
+  return index;
+}
+
+export function searchDictionary(index, text, limit) {
+  const query = lookupText(text);
+  if (!query) return [];
+  const ranked = [[], [], [], [], []];
+  for (const { row, word, reading, meaning, glosses } of index) {
+    if (word === query) ranked[0].push(row);
+    else if (reading === query) ranked[1].push(row);
+    else if (meaning === query || glosses.includes(query)) ranked[2].push(row);
+    else if (word.startsWith(query) || reading.startsWith(query)) ranked[3].push(row);
+    else if (word.includes(query) || reading.includes(query) || meaning.includes(query)) ranked[4].push(row);
+  }
+  return ranked.flat().slice(0, limit);
+}
+
 export function validateBook(value) {
   if (!Array.isArray(value?.cards) || !Array.isArray(value.themes) || typeof value.readings !== "boolean") {
     throw new Error("invalid book");
@@ -99,6 +138,12 @@ export function openBook(storage) {
       storage.setItem(storageKey, serialized);
       raw = serialized;
       appearance = validated.appearance;
+    },
+    reset() {
+      if (storage.getItem(storageKey) !== raw) throw new Error("book changed");
+      storage.removeItem(storageKey);
+      raw = null;
+      appearance = undefined;
     }
   };
 }
