@@ -1,0 +1,741 @@
+<!doctype html>
+<html lang="ko">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+  <title>팔락</title>
+  <meta name="apple-mobile-web-app-title" content="팔락">
+  <meta name="theme-color" content="#f5f1e9">
+  <link rel="manifest" href="./manifest.webmanifest">
+  <link rel="icon" sizes="192x192" href="./pallak-icon-192.png">
+  <link rel="apple-touch-icon" sizes="180x180" href="./pallak-icon-180.png">
+  <style>
+    @font-face {
+      font-family: "Noto Sans JP";
+      src: url("./NotoSansJP-500.woff2") format("woff2");
+      font-weight: 500;
+      font-display: swap;
+    }
+    :root { --brand-color: #87C9B4; }
+    * { box-sizing: border-box; }
+    [hidden] { display: none !important; }
+    body {
+      margin: 0;
+      background: var(--page, #fff);
+      color: var(--ink, #262620);
+      font: 16px -apple-system, BlinkMacSystemFont, "Apple SD Gothic Neo", sans-serif;
+    }
+    .preview {
+      --page-top: calc(25px + env(safe-area-inset-top));
+      --page-right: calc(clamp(14px, 5vw, 30px) + env(safe-area-inset-right));
+      --page-left: calc(clamp(14px, 5vw, 30px) + env(safe-area-inset-left));
+      min-height: 100vh;
+      min-height: 100dvh;
+      padding: var(--page-top) var(--page-right)
+        calc(22px + env(safe-area-inset-bottom)) var(--page-left);
+      isolation: isolate;
+      background: var(--page, #f5f1e9);
+      color: var(--ink, #262620);
+    }
+    .toolbar {
+      display: flex;
+      align-items: center;
+      gap: 10px;
+      margin: 0 0 16px;
+    }
+    h1 { margin: 0; font-size: 23px; letter-spacing: -.055em; }
+    .return {
+      width: 44px;
+      min-height: 44px;
+      padding: 0;
+      border: 0;
+      border-radius: 10px;
+      background: transparent;
+      color: var(--action-ink, #34322a);
+      font-size: 26px;
+      cursor: pointer;
+    }
+    .screen { min-height: 260px; }
+    #settings-panel, #editor-panel { max-width: 640px; margin-inline: auto; }
+    html:has(#library-panel:not([hidden])) {
+      scroll-padding-bottom: calc(78px + env(safe-area-inset-bottom));
+    }
+    #library-panel {
+      max-width: 720px;
+      margin-inline: auto;
+      padding-bottom: 72px;
+    }
+    #open-settings {
+      margin-inline-start: auto;
+      display: grid;
+      place-items: center;
+    }
+    .library-footer {
+      position: fixed;
+      inset: auto 0 0;
+      z-index: 3;
+      padding: 9px calc(clamp(14px, 5vw, 30px) + env(safe-area-inset-right))
+        calc(9px + env(safe-area-inset-bottom))
+        calc(clamp(14px, 5vw, 30px) + env(safe-area-inset-left));
+      border-top: 1px solid var(--line, #ddd5c7);
+      background: var(--page, #f5f1e9);
+    }
+    .library-actions {
+      display: grid;
+      grid-template-columns: repeat(3, minmax(0, 1fr));
+      gap: 8px;
+      max-width: 720px;
+      margin-inline: auto;
+    }
+    .library-actions .action { padding-inline: 4px; }
+    #word-groups { display: grid; padding-top: 10px; }
+    .theme {
+      --tab-position: 6%;
+      --edge: var(--edge, #26262029);
+      position: relative;
+      isolation: isolate;
+      min-width: 0;
+      padding-bottom: 12px;
+      border: 1px solid var(--edge);
+      border-radius: 10px;
+      background: var(--paper, #fbf8f1);
+      box-shadow: 0 2px 4px #322c241a;
+    }
+    .theme + .theme {
+      margin-top: -5px;
+      box-shadow: none;
+      filter: drop-shadow(0 -2.4px 3.6px rgba(47,37,25,.135));
+    }
+    .theme.theme-expanded + .theme {
+      filter: drop-shadow(0 -3.38px 6.24px rgba(47,37,25,.058))
+        drop-shadow(0 -5.85px 9.75px rgba(47,37,25,.038));
+    }
+    .theme.theme-expanded:has(> .word-list:not([hidden])) {
+      background: linear-gradient(var(--surface, #fffefa), var(--surface, #fffefa))
+        bottom / 100% 22px no-repeat, var(--paper, #fbf8f1);
+    }
+    :root[data-night] .theme:first-child {
+      box-shadow: 0 2px 4px rgba(0,0,0,.213);
+    }
+    :root[data-night] .theme + .theme {
+      filter: drop-shadow(0 -2.8px 4.2px rgba(0,0,0,.368));
+    }
+    :root[data-night] .theme.theme-expanded + .theme {
+      filter: drop-shadow(0 -3.38px 6.24px rgba(0,0,0,.24))
+        drop-shadow(0 -5.85px 9.75px rgba(0,0,0,.128));
+    }
+    .theme:nth-child(4n + 2) { --tab-position: 30%; }
+    .theme:nth-child(4n + 3) { --tab-position: 55%; }
+    .theme:nth-child(4n + 4) { --tab-position: 80%; }
+    .theme::before {
+      content: "";
+      position: absolute;
+      bottom: 100%;
+      left: var(--tab-position);
+      width: clamp(38px, 14%, 76px);
+      height: 7px;
+      border: 1px solid var(--edge);
+      border-bottom: 0;
+      border-radius: 7px 7px 0 0;
+      background: var(--paper, #fbf8f1);
+      pointer-events: none;
+    }
+    .theme + .theme::before { bottom: calc(100% - .5px); }
+    .theme-header {
+      display: flex;
+      align-items: center;
+      min-height: 54px;
+      padding-inline: 3px;
+    }
+    .theme-header h2 { flex: 1; min-width: 0; margin: 0; font-size: 15px; overflow-wrap: anywhere; }
+    .theme-header button { font-size: 13px; background: transparent; }
+    .theme-toggle.theme-grip {
+      cursor: grab;
+      touch-action: pan-y pinch-zoom;
+      user-select: none;
+      -webkit-user-select: none;
+      -webkit-touch-callout: none;
+    }
+    .theme-grip[data-dragging] { cursor: grabbing; }
+    .theme[data-drop]::after {
+      content: "";
+      position: absolute;
+      inset-inline: 4px;
+      height: 2px;
+      background: var(--focus, #3c6380);
+      z-index: 2;
+      pointer-events: none;
+    }
+    .theme[data-drop="before"]::after { top: 0; }
+    .theme[data-drop="after"]::after { bottom: 4px; }
+    .theme-rename { display: flex; flex-wrap: wrap; align-items: end; gap: 8px; margin: 0 10px 10px; }
+    .theme-rename .field { flex: 1 1 140px; }
+    .selection {
+      display: grid;
+      place-items: center;
+      flex: none;
+      width: 44px;
+      min-height: 44px;
+      cursor: pointer;
+    }
+    .selection input { width: 18px; height: 18px; accent-color: var(--brand-color); }
+    .theme-header .selection input:focus-visible { outline: 2px solid var(--focus, #3c6380); outline-offset: 3px; }
+    .library-actions button:disabled { opacity: .55; cursor: default; }
+    .theme-header .theme-toggle {
+      display: grid;
+      grid-template-columns: minmax(0, 1fr) 10px;
+      align-items: center;
+      gap: 7px;
+      width: 100%;
+      padding: 6px 6px 6px 5px;
+      border-color: transparent;
+      font-size: inherit;
+      text-align: left;
+    }
+    .theme-header button:focus-visible { outline-offset: -3px; }
+    .theme-toggle::after {
+      content: "";
+      width: 6px;
+      height: 6px;
+      border: solid var(--muted, #55595a);
+      border-width: 0 1.5px 1.5px 0;
+      transform: translateX(-3px) rotate(-45deg);
+    }
+    .theme-toggle[aria-expanded="true"]::after { transform: translate(-3px, -2px) rotate(45deg); }
+    .theme-name { white-space: pre-wrap; }
+    .theme-count { margin-inline-start: 5px; color: var(--muted, #57574d); font-size: 12px; font-variant-numeric: tabular-nums; white-space: nowrap; }
+    .theme-expanded .theme-header { border-bottom: 1px solid var(--edge); }
+    .theme > .empty-note { padding: 12px 14px; }
+    .theme > .empty-group-note { color: var(--muted, #626262); text-align: center; }
+    .word-list {
+      margin: 0;
+      padding: 0;
+      list-style: none;
+      border-radius: 0 0 9px 9px;
+      background: var(--surface, #fffefa);
+    }
+    .word-row { position: relative; }
+    .word-row:last-child { border-radius: 0 0 9px 9px; }
+    .row-front {
+      position: relative;
+      z-index: 1;
+      display: flex;
+      align-items: baseline;
+      background: var(--surface, #fffefa);
+      width: 100%;
+    }
+    .word-list .entry:focus-visible { outline-offset: -4px; }
+    .word-list .entry {
+      display: grid;
+      grid-template-columns: repeat(2, minmax(0, 1fr));
+      align-items: baseline;
+      gap: 10px;
+      width: 100%;
+      min-height: 59px;
+      padding: 8px 22px 8px 0;
+      border: 0;
+      background: transparent;
+      text-align: left;
+      color: inherit;
+      cursor: pointer;
+    }
+    .word-list li + li { border-top: 1px solid var(--line, #eae5db); }
+    .word-row .selection { position: relative; display: block; font-size: 19px; line-height: 24px; }
+    .word-row .selection::before { content: "\200b"; }
+    .word-row .selection input { position: absolute; top: 12px; left: 50%; margin: 0; transform: translate(-50%, -50%); }
+    .entry-word { font-size: 19px; font-weight: 400; line-height: 36px; overflow-wrap: anywhere; }
+    /* A caption reserves reading space while the base supplies the inline baseline. */
+    .entry-word ruby {
+      display: inline-table;
+      max-width: 100%;
+      line-height: 24px;
+      text-align: center;
+    }
+    .entry-word ruby > * { white-space: normal; }
+    .entry-word ruby > span { display: table-cell; }
+    /* Table captions can wrap to the base width, so let the cell size to the reading too. */
+    .entry-word ruby > span::after {
+      content: attr(data-reading);
+      display: block;
+      visibility: hidden;
+      height: 0;
+      overflow: hidden;
+      font-size: .44em;
+      font-weight: 500;
+    }
+    .hide-readings .entry-word ruby > span::after { display: none; }
+    .entry-word rt { display: table-caption; caption-side: top; line-height: 11px; }
+    .entry-meaning { color: var(--muted, #555147); font-size: 14px; overflow-wrap: anywhere; }
+    .entry-marker {
+      position: absolute;
+      top: 7px;
+      right: 8px;
+      width: 9px;
+      height: 9px;
+      clip-path: polygon(0 0, 100% 0, 100% 100%);
+      pointer-events: none;
+    }
+    .entry-marker.yellow { background: #FFD638; }
+    .entry-marker.red { background: #F23030; }
+    .visually-hidden {
+      position: absolute;
+      width: 1px;
+      height: 1px;
+      overflow: hidden;
+      clip-path: inset(50%);
+      white-space: nowrap;
+    }
+    .setting {
+      display: flex;
+      min-height: 62px;
+      padding: 8px 14px;
+      justify-content: space-between;
+      align-items: center;
+      gap: 8px;
+      border: 1px solid var(--line, #e7e0d4);
+      border-radius: 15px;
+      background: var(--surface, #fffefa);
+      font-weight: 600;
+      cursor: pointer;
+    }
+    .setting input[role=switch] {
+      appearance: none;
+      display: inline-flex;
+      width: 46px;
+      height: 27px;
+      flex: 0 0 auto;
+      align-items: center;
+      margin: 0;
+      padding: 3px;
+      border: 1px solid var(--control-edge, #a59e90);
+      border-radius: 30px;
+      background: var(--switch-track, #d8d2c6);
+      cursor: pointer;
+    }
+    .setting input[role=switch]::before {
+      content: "";
+      width: 19px;
+      height: 19px;
+      border-radius: 50%;
+      background: #fff;
+    }
+    .setting input[role=switch]:checked { justify-content: flex-end; border-color: #53765e; background: var(--brand-color); }
+    .setting input[role=switch]:focus-visible { outline: 2px solid var(--focus, #3c6380); outline-offset: 3px; }
+    body:has(#memorize-panel:not([hidden]) #study:not([hidden])) {
+      overflow: hidden;
+      overscroll-behavior: none;
+      background: var(--card-background, #fff);
+    }
+    .preview:has(#memorize-panel:not([hidden]) #study:not([hidden])) {
+      position: relative;
+      overflow: hidden;
+      padding: 0;
+      background: var(--study-background, var(--card-background, #fff));
+    }
+    #memorize-panel { min-height: 0; }
+    .preview[data-list-pull] { --study-background: var(--page, #f5f1e9); }
+    .preview[data-list-pull] #library-panel {
+      position: absolute;
+      inset: var(--page-top) var(--page-right) 0 var(--page-left);
+      pointer-events: none;
+    }
+    .preview[data-list-pull] #memorize-panel {
+      position: relative;
+      z-index: 4;
+    }
+    .preview[data-list-pull] :is(.card-surface, .study-feedback) {
+      translate: 0 var(--pull-offset, 0px);
+    }
+    .deck {
+      position: relative;
+      height: 100vh;
+      height: 100dvh;
+    }
+    .card, .card-surface, .face {
+      position: absolute;
+      inset: 0;
+    }
+    .card {
+      width: 100%;
+      height: 100%;
+      padding: 0;
+      border: 0;
+      background: transparent;
+      color: var(--card-ink, #161616);
+      cursor: grab;
+      touch-action: none;
+      user-select: none;
+      -webkit-user-select: none;
+      -webkit-touch-callout: none;
+      -webkit-text-size-adjust: none;
+      text-size-adjust: none;
+    }
+    .card:active { cursor: grabbing; }
+    .card:focus-visible { outline: none; }
+    .card:focus-visible .study-text {
+      text-decoration: underline var(--card-focus, #3c6380) 3px;
+      text-underline-offset: .12em;
+    }
+    .card-surface {
+      pointer-events: none;
+      background: var(--card-background, #fff);
+    }
+    .face {
+      display: grid;
+      place-items: center;
+      inset: calc(24px + env(safe-area-inset-top)) calc(24px + env(safe-area-inset-right))
+        calc(24px + env(safe-area-inset-bottom)) calc(24px + env(safe-area-inset-left));
+    }
+    #study:not([hidden]) + .study-feedback {
+      position: absolute;
+      inset: auto calc(24px + env(safe-area-inset-right))
+        calc(8px + env(safe-area-inset-bottom)) calc(24px + env(safe-area-inset-left));
+      display: grid;
+      gap: 4px;
+      pointer-events: none;
+    }
+    #study[hidden] + .study-feedback #study-progress { display: none; }
+    #study-progress {
+      text-align: center;
+      font-size: 20px;
+      color: var(--card-progress, #D9D9D9);
+      pointer-events: none;
+      user-select: none;
+      -webkit-user-select: none;
+      -webkit-text-size-adjust: none;
+      text-size-adjust: none;
+    }
+    .study-measure { visibility: hidden; }
+    .card[data-back="true"] .front, .card:not([data-back="true"]) .back { visibility: hidden; }
+    .study-text {
+      max-width: calc(100% - 4px);
+      padding-block: 2px;
+      font-weight: 500;
+      line-height: 1.3;
+      text-align: center;
+      overflow-wrap: anywhere;
+    }
+    .study-text[data-single-line] {
+      max-width: none;
+      white-space: nowrap;
+    }
+    .study-text:lang(ja) { font-family: "Noto Sans JP", sans-serif; }
+    rt { font-size: .44em; font-weight: 500; color: var(--reading-ink, #645e50); }
+    .study-text rt { position: relative; top: -2px; color: var(--card-reading, #645e50); }
+    .hide-readings rt { display: none; }
+    button { font: inherit; }
+    button:focus-visible { outline: 2px solid var(--focus, #3c6380); outline-offset: 3px; }
+    .action {
+      flex: 1 1 0;
+      min-height: 44px;
+      padding: 7px 10px;
+      border: 1px solid var(--line, #e0dacd);
+      border-radius: 12px;
+      background: var(--paper, #fbf8f1);
+      color: var(--action-ink, #36352a);
+      font-size: 14px;
+      font-weight: 650;
+      cursor: pointer;
+    }
+    .finish { min-height: 214px; padding: 48px 8px 25px; text-align: center; }
+    .finish p { margin: 0 0 20px; font-size: 21px; font-weight: 700; }
+    .finish .action { padding-inline: 23px; }
+    .form-fields { display: grid; gap: 12px; }
+    .field { display: grid; gap: 5px; font-size: 14px; font-weight: 650; }
+    .field[hidden] { display: none; }
+    .field input, .field select {
+      width: 100%;
+      min-height: 44px;
+      padding: 9px 12px;
+      border: 1px solid var(--line, #ddd7ca);
+      border-radius: 10px;
+      background: var(--surface, #fffefa);
+      color: var(--ink, #262620);
+      font: inherit;
+      font-size: 16px;
+      font-weight: 400;
+    }
+    .suggestions { display: grid; gap: 6px; }
+    .suggestions:empty, .suggestion-note:empty, .form-error:empty { display: none; }
+    .suggestions .action { min-height: 42px; text-align: left; overflow-wrap: anywhere; }
+    .suggestion-note, .form-error, .empty-note { margin: 0; font-size: 13px; color: var(--muted, #5b574e); }
+    .form-error { color: var(--error, #8a2c29); }
+    .backup-actions { display: grid; gap: 8px; margin: 16px 0; }
+    .dictionary-note { text-align: center; }
+    .dictionary-attribution { color: var(--attribution, #8E8C8C); text-decoration: none; }
+    .dictionary-attribution:hover, .dictionary-attribution:focus-visible { text-decoration: underline; }
+    #load-error { margin-bottom: 14px; }
+    .suggestions { max-height: 210px; overflow: auto; }
+    .save { background: var(--save, #e9e1d3); }
+    .sheet {
+      width: min(344px, calc(100% - 44px));
+      max-height: calc(100% - 30px - env(safe-area-inset-top) - env(safe-area-inset-bottom));
+      padding: 20px;
+      border: 1px solid var(--line, #e0dacd);
+      border-radius: 18px;
+      background: var(--surface, #fffefa);
+      color: var(--ink, #262620);
+    }
+    .sheet::backdrop { background: var(--backdrop, #24211965); }
+    .sheet h2 { margin: 0 0 15px; font-size: 20px; letter-spacing: -.035em; }
+    .sheet .action { width: 100%; }
+    .sheet .action + .action { margin-top: 8px; }
+    :root[data-night] {
+      color-scheme: dark;
+      --page: #181a19;
+      --surface: #242725;
+      --paper: #2b2e2c;
+      --ink: #f2f3ef;
+      --action-ink: #f2f3ef;
+      --edge: #535b56;
+      --line: #555e58;
+      --muted: #c4ccc6;
+      --attribution: #b8c4bb;
+      --reading-ink: #c4ccc6;
+      --save: #3a4940;
+      --error: #ffb8b0;
+      --control-edge: #838e86;
+      --switch-track: #464e48;
+      --focus: #9fddca;
+      --backdrop: #0009;
+    }
+    .setting + .setting { margin-top: 8px; }
+    .color-swatch {
+      position: relative;
+      display: grid;
+      place-items: center;
+      flex: 0 0 46px;
+      height: 44px;
+      margin-inline-start: auto;
+      border-radius: 50%;
+    }
+    .color-swatch::before {
+      content: "";
+      width: 30px;
+      height: 30px;
+      border-radius: 50%;
+      background: var(--study-swatch, #fff);
+      box-shadow: 0 1px 3px #0003;
+    }
+    #study-color {
+      position: absolute;
+      inset: 0;
+      width: 100%;
+      height: 100%;
+      margin: 0;
+      opacity: 0;
+      cursor: pointer;
+    }
+    #open-study-color:focus-visible { outline: none; }
+    #open-study-color {
+      position: absolute;
+      inset: 0;
+      min-width: 0;
+      padding: 0;
+      border: 0;
+      border-radius: inherit;
+      background: transparent;
+    }
+    .color-swatch:has(:focus-visible),
+    :is(.field input, .field select):focus-visible {
+      outline: 2px solid var(--focus, #3c6380);
+      outline-offset: 3px;
+    }
+    #open-starter-download, #open-word-import { width: 100%; }
+    #open-starter-download { margin-top: 16px; }
+    #open-word-import { margin-top: 8px; }
+    #starter-options { display: grid; gap: 8px; padding: 0; margin: 0 0 12px; list-style: none; }
+    #starter-options .action {
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      gap: 8px;
+      min-height: 44px;
+      text-align: left;
+    }
+    #starter-status:not(:empty) { display: block; margin: 0 0 10px; }
+    .action:disabled { opacity: .55; cursor: default; }
+    #word-import-dialog {
+      width: min(460px, calc(100% - 28px));
+      padding: clamp(12px, 4vw, 20px);
+      overflow-wrap: anywhere;
+    }
+    #word-import-dialog img {
+      display: block;
+      width: 100%;
+      height: auto;
+      margin-bottom: 8px;
+      border-radius: 5px;
+    }
+    #word-import-dialog p:not(:empty) { margin-block: 8px; line-height: 1.45; }
+    #word-import-dialog form { margin-top: 8px; }
+    #word-import-rows {
+      margin: 8px 0;
+      padding: 0;
+      list-style: none;
+      border-block: 1px solid var(--line, #ddd7ca);
+      font-size: 14px;
+      max-height: min(35dvh, 240px);
+      overflow: auto;
+    }
+    #word-import-rows:focus-visible { outline: 2px solid var(--focus, #3c6380); }
+    #word-import-rows li { padding: 6px 2px; }
+    #word-import-rows li + li { border-top: 1px solid var(--line, #ddd7ca); }
+    #word-import-rows [data-result=duplicate] { color: var(--muted, #5b574e); }
+    #word-import-rows [data-result=skipped] { color: var(--error, #8a2c29); }
+    #word-import-pages { display: flex; align-items: center; gap: 8px; margin-bottom: 8px; }
+    #word-import-pages .action { margin: 0; }
+  </style>
+</head>
+<body>
+  <main class="preview" id="preview" aria-label="팔락 일본어 단어장">
+    <p id="load-error" class="form-error" role="alert" hidden>저장된 단어장을 읽을 수 없습니다. 기존 데이터는 유지됩니다.</p>
+    <section id="memorize-panel" aria-label="암기">
+      <div id="study">
+        <div id="deck" class="deck">
+          <button type="button" id="card" class="card" aria-keyshortcuts="Escape ArrowDown ArrowUp ArrowLeft ArrowRight">
+            <span class="card-surface" aria-hidden="true">
+              <span class="front face"><span id="front-word" class="study-text" lang="ja"></span></span>
+              <span class="back face"><span id="back" class="study-text"></span></span>
+            </span>
+          </button>
+        </div>
+      </div>
+      <div class="study-feedback">
+        <span id="study-progress" role="status"></span>
+        <p id="study-status" class="form-error" role="alert"></p>
+      </div>
+      <div id="empty" class="finish" hidden>
+        <p>아직 단어가 없습니다.</p>
+        <button type="button" id="first-add" class="action" data-add>단어 추가</button>
+        <button type="button" class="action" data-library>단어 목록</button>
+      </div>
+      <div id="finish" class="finish" hidden>
+        <p>복습을 마쳤습니다.</p>
+        <button type="button" id="restart" class="action">처음부터</button>
+        <button type="button" class="action" data-library>단어 목록</button>
+      </div>
+    </section>
+    <section id="library-panel" class="screen library" aria-labelledby="library-heading" hidden>
+      <header class="toolbar">
+        <button type="button" class="return" data-return aria-label="암기 화면으로">‹</button>
+        <h1 id="library-heading">단어 목록</h1>
+        <button type="button" class="return" id="open-settings" aria-label="설정">
+          <svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor"
+            stroke-width="1.6" stroke-linejoin="round" aria-hidden="true">
+            <path d="M10 2h4l.6 2.8 1.6.7L18.6 4 20 5.4l-1.5 2.4.7 1.6L22 10v4l-2.8.6-.7 1.6 1.5 2.4-1.4 1.4-2.4-1.5-1.6.7L14 22h-4l-.6-2.8-1.6-.7L5.4 20 4 18.6l1.5-2.4-.7-1.6L2 14v-4l2.8-.6.7-1.6L4 5.4 5.4 4l2.4 1.5 1.6-.7z" />
+            <circle cx="12" cy="12" r="3.2" />
+          </svg>
+        </button>
+      </header>
+      <p id="empty-library" class="empty-note" hidden>아직 추가한 단어가 없습니다.</p>
+      <p id="library-status" class="form-error" role="status"></p>
+      <p id="group-order-status" class="visually-hidden" role="status"></p>
+      <div id="word-groups"></div>
+      <footer class="library-footer" aria-label="단어 목록 작업">
+        <div class="library-actions">
+          <button type="button" id="review-selected" class="action">전체 암기</button>
+          <button type="button" class="action" data-add>단어 추가</button>
+          <button type="button" id="bulk-delete" class="action" disabled>삭제</button>
+        </div>
+      </footer>
+    </section>
+    <section id="settings-panel" class="screen" aria-labelledby="settings-heading" hidden>
+      <header class="toolbar">
+        <button type="button" class="return" data-return aria-label="단어 목록으로">‹</button>
+        <h1 id="settings-heading">설정</h1>
+      </header>
+      <label class="setting">
+        후리가나 표시
+        <input id="readings" type="checkbox" role="switch" checked>
+      </label>
+      <label class="setting">
+        야간 모드
+        <input id="night-mode" type="checkbox" role="switch">
+      </label>
+      <div class="setting">
+        <label for="open-study-color" id="study-color-label">단어 카드 배경색</label>
+        <span class="color-swatch">
+          <button type="button" id="open-study-color" aria-labelledby="study-color-label"></button>
+          <input id="study-color" type="color" value="#ffffff" tabindex="-1" aria-hidden="true">
+        </span>
+      </div>
+      <button type="button" class="action" id="open-starter-download">단어장 다운로드</button>
+      <button type="button" class="action" id="open-word-import">단어장 가져오기</button>
+      <div class="backup-actions">
+        <button type="button" class="action" id="export-backup">백업 내보내기</button>
+        <button type="button" class="action" id="choose-backup">백업 가져오기</button>
+        <input type="file" id="import-backup" accept=".json,application/json" hidden>
+      </div>
+      <p id="settings-status" class="form-error" role="status"></p>
+      <p class="suggestion-note dictionary-note"><a class="dictionary-attribution" href="./DICTIONARY.md" target="_blank" rel="noopener">사전 데이터 출처 및 라이선스</a></p>
+    </section>
+    <section id="editor-panel" class="screen" aria-labelledby="editor-heading" hidden>
+      <header class="toolbar">
+        <button type="button" id="editor-return" class="return" aria-label="이전 화면으로">‹</button>
+        <h1 id="editor-heading">단어 추가</h1>
+      </header>
+      <form id="editor" class="form-fields">
+        <label class="field">일본어 단어
+          <input id="entry-word" autocomplete="off" lang="ja" maxlength="40" required>
+        </label>
+        <p id="suggestion-note" class="suggestion-note" aria-live="polite"></p>
+        <div id="suggestions" class="suggestions"></div>
+        <label class="field">읽는 법
+          <input id="entry-reading" autocomplete="off" lang="ja" maxlength="100">
+        </label>
+        <label class="field">한국어 뜻
+          <input id="entry-meaning" autocomplete="off" maxlength="160" required>
+        </label>
+        <label class="field">그룹
+          <select id="entry-theme"></select>
+        </label>
+        <label class="field" id="custom-theme-field" hidden>새 그룹 이름
+          <input id="custom-theme" autocomplete="off" maxlength="24">
+        </label>
+        <p id="form-error" class="form-error" role="alert"></p>
+        <button type="submit" class="action save">저장</button>
+        <button type="button" class="action" id="delete-entry" hidden>삭제</button>
+      </form>
+    </section>
+    <dialog id="starter-download-dialog" class="sheet" aria-labelledby="starter-download-title">
+      <h2 id="starter-download-title">단어장 다운로드</h2>
+      <ul id="starter-options"></ul>
+      <p id="starter-status" class="suggestion-note" role="status"></p>
+      <form method="dialog"><button class="action" type="submit" autofocus>닫기</button></form>
+    </dialog>
+    <dialog id="word-import-dialog" class="sheet" aria-labelledby="word-import-title">
+      <h2 id="word-import-title">단어장 가져오기</h2>
+      <div id="word-import-guide">
+        <img src="./wordbook-import-example.png" width="640" height="232"
+          alt="단어, 읽기, 뜻, 그룹 열의 예시. 2행은 卵, たまご, 달걀, 음식. 3행은 電車, でんしゃ, 전철, 여행.">
+        <p class="suggestion-note">첫 번째 시트의 1행에 단어, 읽기, 뜻, 그룹을 제목으로 입력합니다. 열 순서는 자유입니다.</p>
+        <p class="suggestion-note">그룹을 비우면 미분류에 추가됩니다. 새 이름을 입력하면 그룹을 만듭니다. 가나만 있는 단어는 읽기를 비울 수 있고, 한자가 있으면 읽기를 입력합니다.</p>
+        <p class="suggestion-note">Excel 또는 Google Sheets에서 저장한 .xlsx 파일(최대 5 MB, 5,000행)을 선택합니다. 파일은 이 기기에서 처리됩니다.</p>
+      </div>
+      <button type="button" class="action" id="choose-word-file" autofocus>.xlsx 파일 선택</button>
+      <input type="file" id="word-file" accept=".xlsx,application/vnd.openxmlformats-officedocument.spreadsheetml.sheet" hidden>
+      <p id="word-import-status" class="suggestion-note" role="status"></p>
+      <div id="word-import-preview" hidden>
+        <ul id="word-import-rows" aria-label="행별 결과" tabindex="0"></ul>
+        <div id="word-import-pages" hidden>
+          <button type="button" class="action" id="word-import-prev">이전 행</button>
+          <span id="word-import-page" aria-live="polite"></span>
+          <button type="button" class="action" id="word-import-next">다음 행</button>
+        </div>
+        <button type="button" class="action save" id="confirm-word-import" disabled>단어 추가</button>
+      </div>
+      <p id="word-import-error" class="form-error" role="alert"></p>
+      <form method="dialog"><button class="action" type="submit">닫기</button></form>
+    </dialog>
+    <dialog id="delete-dialog" class="sheet" aria-labelledby="delete-title">
+      <h2 id="delete-title">이 단어를 삭제할까요?</h2>
+      <p id="delete-note" hidden>그룹과 단어가 함께 삭제됩니다. 앱에서 복구할 수 없습니다.</p>
+      <p class="form-error" id="delete-error" role="alert"></p>
+      <button type="button" class="action" id="confirm-delete">삭제</button>
+      <form method="dialog" style="margin-top:8px"><button type="submit" class="action" autofocus>취소</button></form>
+    </dialog>
+  </main>
+  <script type="module" src="./app.js"></script>
+</body>
+</html>
