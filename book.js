@@ -34,31 +34,44 @@ function lookupText(text) {
   return foldKana(text.normalize("NFKC").trim().toLowerCase()).replace(/\s+/g, " ");
 }
 
+function glossKey(text) {
+  return /^[가-힣 ]+$/.test(text) ? text.replaceAll(" ", "") : text;
+}
+
 export function dictionaryWordKey({ word, reading, meaning }) {
   return JSON.stringify([word.normalize("NFKC").trim(), lookupText(reading || word), lookupText(meaning)]);
 }
 
 export function indexDictionary(rows) {
-  const seen = new Set();
+  const seen = new Map();
   const index = [];
   for (const row of rows) {
-    const [word, reading, meaning] = row.map(lookupText);
-    const key = dictionaryWordKey({ word: row[0], reading: row[1], meaning: row[2] });
-    if (seen.has(key)) continue;
-    seen.add(key);
-    index.push({ row, word, reading, meaning, glosses: meaning.split(/\s*[,;、·/]\s*/) });
+    const [rawWord, rawReading, rawMeaning, note] = row;
+    const key = dictionaryWordKey({ word: rawWord, reading: rawReading, meaning: rawMeaning });
+    const existing = seen.get(key);
+    if (existing) {
+      if (note && !existing.row[3]) existing.row = [...existing.row.slice(0, 3), note];
+      continue;
+    }
+    const [word, reading, meaning] = [rawWord, rawReading, rawMeaning].map(lookupText);
+    const glosses = meaning.split(/\s*[,;:、·/]\s*/).map(glossKey);
+    const entry = { row, word, reading, meaning, glosses };
+    seen.set(key, entry);
+    index.push(entry);
   }
   return index;
 }
 
-export function searchDictionary(index, text, limit) {
+export function searchDictionary(index, text, limit, { exactJapanese = false } = {}) {
   const query = lookupText(text);
   if (!query) return [];
+  const gloss = glossKey(query);
   const ranked = [[], [], [], [], []];
   for (const { row, word, reading, meaning, glosses } of index) {
     if (word === query) ranked[0].push(row);
     else if (reading === query) ranked[1].push(row);
-    else if (meaning === query || glosses.includes(query)) ranked[2].push(row);
+    else if (exactJapanese) continue;
+    else if (meaning === query || glosses.includes(gloss)) ranked[2].push(row);
     else if (word.startsWith(query) || reading.startsWith(query)) ranked[3].push(row);
     else if (word.includes(query) || reading.includes(query) || meaning.includes(query)) ranked[4].push(row);
   }
@@ -96,11 +109,13 @@ export function validateBook(value) {
   });
   const book = { cards, themes: [...themes], readings: value.readings };
   if (value.appearance !== undefined) {
-    const { studyColor, night } = value.appearance ?? {};
+    const { studyColor, night, reverseCards, shuffleCards } = value.appearance ?? {};
     if (typeof studyColor !== "string" || !/^#[0-9a-f]{6}$/i.test(studyColor) || typeof night !== "boolean") {
       throw new Error("invalid appearance");
     }
     book.appearance = { studyColor: studyColor.toUpperCase(), night };
+    if (reverseCards === true) book.appearance.reverseCards = true;
+    if (shuffleCards === true) book.appearance.shuffleCards = true;
   }
   return book;
 }

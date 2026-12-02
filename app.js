@@ -1,5 +1,5 @@
 import { openBook, han, writeError, encodeBackup, mergeBackup, markReview, reviewColor,
-  reviewGroupName, reservedThemes, planWordImport, defaultAppearance, foldKana,
+  reviewGroupName, reservedThemes, planWordImport, defaultAppearance,
   dictionaryWordKey, indexDictionary, searchDictionary } from "./book.js";
 import { starterPacks } from "./starter-packs.js";
 const sampleDictionary = [
@@ -21,9 +21,11 @@ const sampleDictionary = [
   "隠す|かくす|숨기다", "見落とす|みおとす|못 보고 놓치다", "締め切り|しめきり|마감",
   "下描き|したがき|밑그림", "一息つく|ひといきつく|한숨 돌리다", "捗る|はかどる|일이 잘 진행되다",
   "生物|せいぶつ|생물", "生物|なまもの|날것, 쉽게 상하는 음식",
-  "人気|にんき|인기", "人気|ひとけ|사람이 있는 기척"
+  "人気|にんき|인기", "人気|ひとけ|사람이 있는 기척",
+  "羊|ひつじ|양", "亀|かめ|거북이", "象|ぞう|코끼리", "うさぎ|うさぎ|토끼",
+  "ご飯|ごはん|밥", "魚|さかな|생선", "りんご|りんご|사과", "お茶|おちゃ|차",
+  "電車|でんしゃ|전철", "切符|きっぷ|승차권", "地図|ちず|지도", "入口|いりぐち|입구"
 ].map(entry => entry.split("|"));
-const starterDictionary = Object.values(starterPacks).flat();
 const dictionaryResultLimit = 30;
 
 let store;
@@ -36,15 +38,13 @@ const saved = store?.value;
 let cards = saved?.cards ?? [];
 let themes = saved?.themes ?? [];
 let appearance = saved?.appearance ?? defaultAppearance;
-let localDictionary = [];
-let dictionaryIndex = indexDictionary([...sampleDictionary, ...starterDictionary]);
+let dictionaryIndex = indexDictionary(sampleDictionary);
 let dictionaryLoad = "loading";
 fetch("./dictionary.json").then(response => {
   if (!response.ok) throw new Error("dictionary unavailable");
   return response.json();
 }).then(rows => {
-  dictionaryIndex = indexDictionary([...sampleDictionary, ...starterDictionary, ...rows]);
-  localDictionary = rows;
+  dictionaryIndex = indexDictionary([...sampleDictionary, ...rows]);
   dictionaryLoad = "ready";
 }).catch(() => {
   dictionaryLoad = "unavailable";
@@ -61,6 +61,16 @@ let editing = null;
 let editorReturn = "memorize";
 const reviewGroup = Symbol("review");
 const expandedThemes = new Set();
+
+function makeStudyQueue() {
+  const entries = cards.filter(inStudy);
+  if (!appearance.shuffleCards) return entries;
+  for (let i = entries.length - 1; i > 0; i--) {
+    const j = Math.floor(Math.random() * (i + 1));
+    [entries[i], entries[j]] = [entries[j], entries[i]];
+  }
+  return entries;
+}
 
 function review(queue, action) {
   const [current, ...remaining] = queue;
@@ -126,8 +136,8 @@ const studyProgress = document.querySelector("#study-progress");
 const reducedMotion = matchMedia("(prefers-reduced-motion: reduce)");
 const graphemes = new Intl.Segmenter();
 const paperShadow = "inset 0 0 0 1px #1616161a, 0 4px 18px #16161630";
-let queue = [...cards];
-let showingBack = false;
+let queue = makeStudyQueue();
+let showingAnswer = false;
 let finishMotion = null;
 let arrivalMotion;
 let drag = null;
@@ -193,17 +203,19 @@ function fitStudyText() {
   const limit = phoneLandscape.matches ? 90 : Infinity;
   const base = Math.max(1, Math.floor(Math.min(limit, (bounds.width - 4) / 4, bounds.height * .32)));
   const range = document.createRange();
-  for (const [text, spelling] of [[frontWord, queue[0].word], [back, queue[0].meaning]]) {
+  for (const [text, spelling, reduceAt] of [[frontWord, queue[0].word, 5], [back, queue[0].meaning, 4]]) {
     const copy = text.cloneNode(true);
     copy.removeAttribute("id");
     copy.style.transform = "";
     probe.replaceChildren(copy);
     range.selectNodeContents(copy);
     // Count the spelling alone. Ruby still participates in the actual fit.
+    const longText = [...graphemes.segment(spelling.replace(/\s/g, ""))].length >= reduceAt;
+    const sizeLimit = longText ? Math.max(1, Math.round(base * .7)) : base;
     copy.dataset.singleLine = "";
-    copy.style.fontSize = Math.max(1, Math.floor(base * .8)) + "px";
-    if (copy.offsetWidth > bounds.width - 2 && [...graphemes.segment(spelling)].length > 4) {
-      delete copy.dataset.singleLine;
+    if (longText) {
+      copy.style.fontSize = sizeLimit + "px";
+      if (copy.offsetWidth > bounds.width - 2) delete copy.dataset.singleLine;
     }
     function measure(size) {
       copy.style.fontSize = size + "px";
@@ -218,7 +230,7 @@ function fitStudyText() {
       return { left, top, right, bottom };
     }
     let min = 1;
-    let max = base;
+    let max = sizeLimit;
     while (min < max) {
       const size = Math.ceil((min + max) / 2);
       const { left, top, right, bottom } = measure(size);
@@ -241,9 +253,10 @@ document.fonts.addEventListener("loadingdone", fitStudyText);
 
 function updateFace() {
   const { word, reading, meaning } = queue[0];
-  card.dataset.back = String(showingBack);
+  const showingMeaning = showingAnswer !== (appearance.reverseCards === true);
+  card.dataset.back = String(showingMeaning);
   const withReading = readings.checked && reading && reading !== word;
-  card.setAttribute("aria-label", showingBack
+  card.setAttribute("aria-label", showingMeaning
     ? meaning + ", 단어 보기"
     : word + (withReading ? " " + reading : "") + ", 뜻 보기");
 }
@@ -385,7 +398,7 @@ function settle(action = "", direction = -1) {
     if (action && queue === reviewing) {
       const moveFocus = study.contains(document.activeElement);
       queue = review(queue, action);
-      showingBack = false;
+      showingAnswer = false;
       render(moveFocus);
       if (animation && !study.hidden && !reducedMotion.matches) {
         const start = action === "mastered" ? "0,14px" : `${-direction * 14}px,0`;
@@ -423,7 +436,7 @@ preview.addEventListener("click", event => {
 }, true);
 card.addEventListener("click", () => {
   if (finishMotion || openingLibrary || !queue.length) return;
-  showingBack = !showingBack;
+  showingAnswer = !showingAnswer;
   updateFace();
 });
 card.addEventListener("mousedown", event => {
@@ -517,8 +530,8 @@ function startReview(ids = null) {
   finishMotion?.();
   studyStatus.textContent = "";
   studyIds = ids;
-  queue = cards.filter(inStudy);
-  showingBack = false;
+  queue = makeStudyQueue();
+  showingAnswer = false;
   render();
   showScreen("memorize");
 }
@@ -965,19 +978,11 @@ function showScreen(screen, focus) {
 }
 
 function showSuggestions() {
-  const query = wordInput.value.trim().normalize("NFKC");
+  const query = wordInput.value.trim();
   suggestions.replaceChildren();
   suggestionNote.textContent = "";
   if (!query) return;
-  const readingQuery = foldKana(query);
-  const seen = new Set();
-  const matches = [...sampleDictionary, ...localDictionary].filter(([word, reading, meaning]) => {
-    if (word !== query && foldKana(reading) !== readingQuery) return false;
-    const signature = JSON.stringify([word, foldKana(reading), meaning]);
-    if (seen.has(signature)) return false;
-    seen.add(signature);
-    return true;
-  }).sort(([a], [b]) => Number(b === query) - Number(a === query));
+  const matches = searchDictionary(dictionaryIndex, query, dictionaryResultLimit, { exactJapanese: true });
   if (!matches.length) {
     suggestionNote.textContent = "직접 입력할 수 있습니다.";
     return;
@@ -1110,7 +1115,7 @@ function toggleDictionaryWord(row, key, button, label) {
     updateDictionaryButton(button, label, existing);
     return;
   }
-  const { entries: [entry], next } = planWordImport(currentBook(), [{ values: [...row, ""] }]);
+  const { entries: [entry], next } = planWordImport(currentBook(), [{ values: [...row.slice(0, 3), ""] }]);
   if (entry.status === "skipped") {
     dictionaryError.textContent = entry.issue;
     return;
@@ -1146,8 +1151,8 @@ function showDictionaryResults() {
     const key = dictionaryWordKey(record);
     if (!savedWords.has(key)) savedWords.set(key, record);
   }
-  for (const match of matches.slice(0, dictionaryResultLimit)) {
-    const [word, reading, meaning] = match;
+  for (const [position, match] of matches.slice(0, dictionaryResultLimit).entries()) {
+    const [word, reading, meaning, explanation] = match;
     const key = dictionaryWordKey({ word, reading, meaning });
     const row = document.createElement("li");
     row.className = "dictionary-result";
@@ -1166,6 +1171,14 @@ function showDictionaryResults() {
     const label = `${word} ${reading} ${meaning}`;
     const button = listAction("", "", () => toggleDictionaryWord(match, key, button, label));
     button.className = "dictionary-add";
+    if (explanation) {
+      const note = document.createElement("p");
+      note.className = "suggestion-note dictionary-result-note";
+      note.id = `dictionary-result-note-${position}`;
+      note.textContent = explanation;
+      description.append(note);
+      button.setAttribute("aria-describedby", note.id);
+    }
     const icon = document.createElementNS("http://www.w3.org/2000/svg", "svg");
     icon.setAttribute("class", "ui-icon");
     icon.setAttribute("viewBox", "0 0 24 24");
@@ -1250,7 +1263,7 @@ function refreshQueue(added = []) {
   const current = queue[0]?.id;
   const byId = new Map(cards.map(entry => [entry.id, entry]));
   queue = [...queue.map(entry => byId.get(entry.id)).filter(Boolean), ...added.filter(inStudy)];
-  if (queue[0]?.id !== current) showingBack = false;
+  if (queue[0]?.id !== current) showingAnswer = false;
 }
 
 function updateBook() {
@@ -1343,6 +1356,8 @@ confirmDelete.addEventListener("click", () => {
 const settingsStatus = document.querySelector("#settings-status");
 const studyColor = document.querySelector("#study-color");
 const nightMode = document.querySelector("#night-mode");
+const reverseCards = document.querySelector("#reverse-cards");
+const shuffleCards = document.querySelector("#shuffle-cards");
 const resetButton = document.querySelector("#reset-wordbook");
 let wordbookResetCount = 0;
 
@@ -1350,6 +1365,8 @@ function renderAppearance() {
   studyColor.value = appearance.studyColor;
   paintSwatch();
   nightMode.checked = appearance.night;
+  reverseCards.checked = appearance.reverseCards === true;
+  shuffleCards.checked = appearance.shuffleCards === true;
   const color = appearance.night ? "#202322" : appearance.studyColor;
   const channels = color.slice(1).match(/../g).map(hex => parseInt(hex, 16) / 255);
   const [red, green, blue] = channels.map(value =>
@@ -1379,6 +1396,14 @@ document.querySelector("#open-study-color").addEventListener("click", () => stud
 studyColor.addEventListener("input", paintSwatch);
 studyColor.addEventListener("change", () => changeAppearance({ ...appearance, studyColor: studyColor.value.toUpperCase() }));
 nightMode.addEventListener("change", () => changeAppearance({ ...appearance, night: nightMode.checked }));
+reverseCards.addEventListener("change", () => {
+  const wasReversed = appearance.reverseCards === true;
+  changeAppearance({ ...appearance, reverseCards: reverseCards.checked });
+  if (wasReversed === reverseCards.checked) return;
+  showingAnswer = false;
+  if (queue.length) updateFace();
+});
+shuffleCards.addEventListener("change", () => changeAppearance({ ...appearance, shuffleCards: shuffleCards.checked }));
 renderAppearance();
 
 resetButton.addEventListener("click", () => {
@@ -1403,7 +1428,7 @@ function resetWordbook(error) {
   themes = [];
   studyIds = null;
   queue = [];
-  showingBack = false;
+  showingAnswer = false;
   editing = null;
   selectedIds.clear();
   reviewSelectedIds.clear();

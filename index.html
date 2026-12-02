@@ -394,6 +394,7 @@
       user-select: none;
       -webkit-user-select: none;
       -webkit-touch-callout: none;
+      -webkit-tap-highlight-color: transparent;
       -webkit-text-size-adjust: none;
       text-size-adjust: none;
     }
@@ -412,6 +413,12 @@
       place-items: center;
       inset: calc(24px + env(safe-area-inset-top)) calc(24px + env(safe-area-inset-right))
         calc(24px + env(safe-area-inset-bottom)) calc(24px + env(safe-area-inset-left));
+    }
+    @media (orientation: portrait) and (pointer: coarse) {
+      .face {
+        top: calc(19px + env(safe-area-inset-top));
+        bottom: calc(29px + env(safe-area-inset-bottom));
+      }
     }
     #study:not([hidden]) + .study-feedback {
       position: absolute;
@@ -521,6 +528,7 @@
     }
     .dictionary-result p { margin: 0; overflow-wrap: anywhere; }
     .dictionary-result-word { font-size: 18px; font-family: "Noto Sans JP", sans-serif; }
+    .dictionary-result p.dictionary-result-note { margin-top: 4px; line-height: 1.45; }
     .dictionary-add {
       display: grid;
       place-items: center;
@@ -618,7 +626,17 @@
     #open-starter-download, #open-word-import { width: 100%; }
     #open-starter-download { margin-top: 16px; }
     #open-word-import { margin-top: 8px; }
-    #starter-options { display: grid; gap: 8px; padding: 0; margin: 0 0 12px; list-style: none; }
+    #starter-download-dialog[open] { display: flex; flex-direction: column; }
+    #starter-options {
+      display: grid;
+      gap: 8px;
+      min-height: 0;
+      padding: 4px;
+      margin: -4px -4px 8px;
+      overflow-y: auto;
+      overscroll-behavior: contain;
+      list-style: none;
+    }
     #starter-options .action {
       display: flex;
       align-items: center;
@@ -759,6 +777,14 @@
       <label class="setting">
         후리가나 표시
         <input id="readings" type="checkbox" role="switch" checked>
+      </label>
+      <label class="setting">
+        카드 뒤집기
+        <input id="reverse-cards" type="checkbox" role="switch">
+      </label>
+      <label class="setting">
+        카드 섞기
+        <input id="shuffle-cards" type="checkbox" role="switch">
       </label>
       <label class="setting">
         야간 모드
